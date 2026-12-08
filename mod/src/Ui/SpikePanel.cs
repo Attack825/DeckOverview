@@ -75,7 +75,7 @@ public partial class SpikePanel : Control
     private const float Pad = 10f;
     private const float HeaderH = 34f;
     private const float MinScale = 0.12f;
-    private const float MaxScale = 0.45f;
+    private const float MaxScale = 100f / 300f;   // 卡宽上限 100px
 
     private int _frames;
     private Control? _panel;
