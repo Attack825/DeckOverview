@@ -211,11 +211,6 @@ public partial class SpikePanel : Control
             _title.AddThemeColorOverride("font_color", new Color(0.95f, 0.88f, 0.72f));
             header.AddChild(_title);
 
-            var hint = new Label { Text = "拖标题移动 · 拖右下角缩放", MouseFilter = MouseFilterEnum.Ignore };
-            hint.AddThemeFontSizeOverride("font_size", 11);
-            hint.AddThemeColorOverride("font_color", new Color(0.62f, 0.55f, 0.42f));
-            header.AddChild(hint);
-
             var line = new ColorRect { Color = new Color(0.80f, 0.66f, 0.38f, 0.5f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
             col.AddChild(line);
 
@@ -232,10 +227,8 @@ public partial class SpikePanel : Control
             _cardsHost = new Control { Name = "CardsHost", MouseFilter = MouseFilterEnum.Stop };
             _scroll.AddChild(_cardsHost);
 
+            // 缩放热区：透明、不画任何东西，避免角落出现突兀色块
             var grip = new ResizeGrip { MouseFilter = MouseFilterEnum.Stop, Target = panel, OnResized = v => ApplyPanelSize(v) };
-            var mark = new ColorRect { Color = new Color(0.80f, 0.66f, 0.38f, 0.8f), MouseFilter = MouseFilterEnum.Ignore };
-            grip.AddChild(mark);
-            mark.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
             panel.AddChild(grip);
             _grip = grip;
 
@@ -336,13 +329,18 @@ public partial class SpikePanel : Control
         if (IsValid(_scroll))
             _scroll!.CustomMinimumSize = new Vector2(0, Math.Min(rows * (ch + Gap), Math.Max(60f, _panelH - HeaderH - Pad * 2 - 12)));
 
+        float contentW = ContentWidth();
         for (int i = 0; i < _cards.Count; i++)
         {
             NCard c = _cards[i];
             if (!GodotObject.IsInstanceValid(c)) continue;
             int col = i % Cols, row = i / Cols;
+            // 每行按本行实际卡数居中：最后一行不满时不会偏左
+            int inRow = Math.Min(Cols, _cards.Count - row * Cols);
+            float rowW = inRow * cw + (inRow - 1) * Gap;
+            float startX = Mathf.Max(0f, (contentW - rowW) * 0.5f);
             c.Scale = new Vector2(scale, scale);
-            c.Position = new Vector2(col * (cw + Gap) + cw * 0.5f, row * (ch + Gap) + ch * 0.5f);
+            c.Position = new Vector2(startX + col * (cw + Gap) + cw * 0.5f, row * (ch + Gap) + ch * 0.5f);
         }
     }
 
