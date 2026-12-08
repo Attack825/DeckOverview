@@ -69,7 +69,8 @@ public partial class ResizeGrip : Control
 /// 左侧浮动牌组面板：可拖动、可缩放、卡牌随面板自适应。
 public partial class SpikePanel : Control
 {
-    private const int Cols = 5;
+    private const int MinCols = 5;
+    private const int MaxCols = 12;
     private const float Gap = 4f;
     private const float Pad = 10f;
     private const float HeaderH = 34f;
@@ -85,6 +86,7 @@ public partial class SpikePanel : Control
     private CardPile? _pile;
     private string _signature = "";
     private readonly List<NCard> _cards = new();
+    private int _cols = MinCols;
     private float _panelW = 350f;
     private float _panelH = 300f;
     private int _shotPendingAt = -1;
@@ -111,7 +113,7 @@ public partial class SpikePanel : Control
                 Shot("deck-" + _shotsTaken);
             }
             if (_frames % 300 == 0)
-                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " scale=" + CardScale().ToString("F3"));
+                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3"));
         }
         catch (Exception e) { SpikeLog.Info("frame: " + e.Message); }
     }
@@ -143,10 +145,22 @@ public partial class SpikePanel : Control
 
     private float ContentWidth() => _panelW - Pad * 2 - 16f;
 
+    /// 卡宽上限 = 300 * MaxScale。到顶后再加宽面板就加列，而不是留白。
+    private int ColsFor(float contentW)
+    {
+        float maxCell = NCard.defaultSize.X * MaxScale;
+        for (int c = MinCols; c < MaxCols; c++)
+        {
+            float s = (contentW - (c - 1) * Gap) / (c * NCard.defaultSize.X);
+            if (s <= MaxScale) return c;
+        }
+        return MaxCols;
+    }
+
     private float CardScale()
     {
-        float usable = ContentWidth() - (Cols - 1) * Gap;
-        return Mathf.Clamp(usable / (Cols * NCard.defaultSize.X), MinScale, MaxScale);
+        float usable = ContentWidth() - (_cols - 1) * Gap;
+        return Mathf.Clamp(usable / (_cols * NCard.defaultSize.X), MinScale, MaxScale);
     }
 
     private float CellW() => NCard.defaultSize.X * CardScale();
@@ -320,10 +334,11 @@ public partial class SpikePanel : Control
     private void RelayoutCards()
     {
         if (!IsValid(_cardsHost)) return;
+        _cols = ColsFor(ContentWidth());
         float scale = CardScale();
         float cw = CellW();
         float ch = CellH();
-        int rows = Math.Max(1, (int)Math.Ceiling(_cards.Count / (double)Cols));
+        int rows = Math.Max(1, (int)Math.Ceiling(_cards.Count / (double)_cols));
 
         _cardsHost!.CustomMinimumSize = new Vector2(ContentWidth(), rows * (ch + Gap));
         if (IsValid(_scroll))
@@ -334,9 +349,9 @@ public partial class SpikePanel : Control
         {
             NCard c = _cards[i];
             if (!GodotObject.IsInstanceValid(c)) continue;
-            int col = i % Cols, row = i / Cols;
+            int col = i % _cols, row = i / _cols;
             // 每行按本行实际卡数居中：最后一行不满时不会偏左
-            int inRow = Math.Min(Cols, _cards.Count - row * Cols);
+            int inRow = Math.Min(_cols, _cards.Count - row * _cols);
             float rowW = inRow * cw + (inRow - 1) * Gap;
             float startX = Mathf.Max(0f, (contentW - rowW) * 0.5f);
             c.Scale = new Vector2(scale, scale);
