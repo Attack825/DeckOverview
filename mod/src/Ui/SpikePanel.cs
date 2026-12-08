@@ -69,12 +69,12 @@ public partial class ResizeGrip : Control
 /// 左侧浮动牌组面板：可拖动、可缩放、卡牌随面板自适应。
 public partial class SpikePanel : Control
 {
-    private const int MinCols = 5;
+    private const int MinCols = 3;
     private const int MaxCols = 12;
     private const float Gap = 4f;
     private const float Pad = 10f;
     private const float HeaderH = 34f;
-    private const float MinScale = 0.12f;
+    private const float MinScale = 60f / 300f;   // 卡宽下限 60px
     private const float MaxScale = 100f / 300f;   // 卡宽上限 100px
 
     private int _frames;
@@ -169,7 +169,9 @@ public partial class SpikePanel : Control
     private void ApplyPanelSize(Vector2 want)
     {
         Vector2 vp = GetViewportRect().Size;
-        want.X = Mathf.Clamp(want.X, 220f, Math.Min(760f, vp.X * 0.5f));
+        // 最小宽度要能装下 MinCols 张 60px 的卡，否则缩到下限会挤出去
+        float minW = MinCols * NCard.defaultSize.X * MinScale + (MinCols - 1) * Gap + Pad * 2 + 16f;
+        want.X = Mathf.Clamp(want.X, minW, Math.Min(760f, vp.X * 0.5f));
         want.Y = Mathf.Clamp(want.Y, 140f, vp.Y * 0.9f);
         _panelW = want.X; _panelH = want.Y;
         if (IsValid(_panel)) _panel!.Size = new Vector2(_panelW, _panelH);
