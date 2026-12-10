@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
+using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace DeckOverview.Ui;
@@ -341,8 +342,9 @@ public partial class SpikePanel : Control
     {
         if (!IsValid(_panel)) return;
         bool inCapstone = NCapstoneContainer.Instance?.InUse == true;
+        bool mapOpen = NMapScreen.Instance?.IsOpen == true;   // 展开地图时让位，避免挡住地图选择
         CardPile? pile = Me()?.Deck;
-        bool shouldShow = pile != null && !inCapstone;
+        bool shouldShow = pile != null && !inCapstone && !mapOpen;
         _panel!.Visible = shouldShow;
         if (!shouldShow) { _pile = null; return; }
 
