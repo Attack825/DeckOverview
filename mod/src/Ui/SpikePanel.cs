@@ -98,8 +98,10 @@ public partial class SpikePanel : Control
     // 英雄让位：面板变宽时把本地玩家（单人）右移，避免被挡
     private bool _heroShift = true;
     private CheckBox? _heroToggle;
-    private float _heroAppliedX;
-    private float _heroLastSetX = float.NaN;
+    private Control? _allyContainer;
+    private NCombatRoom? _allyRoom;
+    private Vector2 _allyBase;
+    private float _allyOffset;
     private string _cfgPath = "";
 
     public override void _Ready()
@@ -125,7 +127,7 @@ public partial class SpikePanel : Control
                 Shot("deck-" + _shotsTaken);
             }
             if (_frames % 300 == 0)
-                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3") + " heroShift=" + _heroShift + " heroOffset=" + _heroAppliedX.ToString("F1"));
+                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3") + " heroShift=" + _heroShift + " heroOffset=" + _allyOffset.ToString("F1"));
         }
         catch (Exception e) { SpikeLog.Info("frame: " + e.Message); }
     }
@@ -395,7 +397,8 @@ public partial class SpikePanel : Control
 
     // ---------------- 英雄让位 ----------------
 
-    /// 单人 + 开关打开时，把本地玩家英雄右移，使它的左边界不落在面板覆盖范围内。
+    /// 移动 NCombatRoom 的 AllyContainer（英雄+宠物+血条的整体容器），
+    /// 而不是每帧改 NCreature 坐标——后者会被游戏的动画/布阵覆盖，表现为持续闪烁。
     private void ApplyHeroShift()
     {
         try
@@ -408,33 +411,32 @@ public partial class SpikePanel : Control
             NCombatRoom? room = NCombatRoom.Instance;
             if (room == null) { RestoreHero(); return; }
 
+            if (!ReferenceEquals(room, _allyRoom) || !IsValid(_allyContainer))
+            {
+                _allyRoom = room;
+                _allyContainer = room.GetNodeOrNull<Control>("%AllyContainer");
+                _allyOffset = 0f;
+                _allyBase = _allyContainer != null ? _allyContainer.Position : Vector2.Zero;
+                if (_allyContainer != null) SpikeLog.Info("hero-shift: bound AllyContainer base=" + _allyBase);
+            }
+            if (_allyContainer == null) return;
+
             NCreature? hero = null;
             foreach (NCreature c in room.CreatureNodes)
             {
                 if (c.Entity != null && c.Entity.IsPlayer && LocalContext.IsMe(c.Entity)) { hero = c; break; }
             }
-            if (hero == null || !GodotObject.IsInstanceValid(hero)) { RestoreHero(); return; }
+            if (hero == null) return;
 
             float heroLeft = hero.GlobalPosition.X - HeroHalfWidth(hero);
             float panelRight = _panel!.GlobalPosition.X + _panel.Size.X;
-            float need = Mathf.Max(0f, panelRight + 12f - heroLeft);
+            float want = Mathf.Max(0f, _allyOffset + (panelRight + 12f - heroLeft));
 
-            float cur = hero.GlobalPosition.X;
-            // 游戏自己重排过（换战斗/换层）→ 以当前值为新基准
-            if (float.IsNaN(_heroLastSetX) || Mathf.Abs(cur - _heroLastSetX) > 1.5f) _heroAppliedX = 0f;
-            float baseX = cur - _heroAppliedX;
-
-            float target = baseX + need;
-            if (Mathf.Abs(target - cur) > 0.5f)
+            if (Mathf.Abs(want - _allyOffset) > 0.5f)
             {
-                hero.GlobalPosition = new Vector2(target, hero.GlobalPosition.Y);
-                _heroLastSetX = target;
-                _heroAppliedX = need;
-            }
-            else
-            {
-                _heroLastSetX = cur;
-                _heroAppliedX = need;
+                _allyOffset = want;
+                _allyContainer.Position = new Vector2(_allyBase.X + _allyOffset, _allyBase.Y);
+                SpikeLog.Info("hero-shift: offset=" + _allyOffset.ToString("F1"));
             }
         }
         catch (Exception e) { SpikeLog.Info("hero shift: " + e.Message); }
@@ -455,23 +457,17 @@ public partial class SpikePanel : Control
     {
         try
         {
-            if (Mathf.Abs(_heroAppliedX) < 0.5f) return;
-            NCombatRoom? room = NCombatRoom.Instance;
-            if (room == null) { _heroAppliedX = 0f; _heroLastSetX = float.NaN; return; }
-            foreach (NCreature c in room.CreatureNodes)
+            if (IsValid(_allyContainer) && Mathf.Abs(_allyOffset) > 0.5f)
             {
-                if (c.Entity != null && c.Entity.IsPlayer && LocalContext.IsMe(c.Entity) && Mathf.Abs(c.GlobalPosition.X - _heroLastSetX) < 2f)
-                {
-                    c.GlobalPosition = new Vector2(c.GlobalPosition.X - _heroAppliedX, c.GlobalPosition.Y);
-                    break;
-                }
+                _allyContainer!.Position = _allyBase;
+                SpikeLog.Info("hero-shift: restored");
             }
         }
         catch { }
-        _heroAppliedX = 0f;
-        _heroLastSetX = float.NaN;
+        _allyOffset = 0f;
+        _allyContainer = null;
+        _allyRoom = null;
     }
-
     private void LoadConfig()
     {
         try
