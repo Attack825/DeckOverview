@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -95,8 +96,8 @@ public partial class SpikePanel : Control
     private string _signature = "";
     private readonly List<NCard> _cards = new();
     private int _cols = MinCols;
-    private float _panelW = 350f;
-    private float _panelH = 300f;
+    private float _panelW = 562f;
+    private float _panelH = 727f;
     private int _shotPendingAt = -1;
     private int _shotsTaken;
 
@@ -212,13 +213,22 @@ public partial class SpikePanel : Control
     {
         try
         {
+            float vpY = GetViewportRect().Size.Y;
+            float cand = 0f;
+
             NTopBar? tb = NRun.Instance?.GlobalUi?.TopBar;
             if (tb != null && GodotObject.IsInstanceValid(tb))
+                cand = tb.GlobalPosition.Y + tb.Size.Y + 6f;
+
+            // 遗物行在顶栏下面单独一层，必须一起算，否则面板会压住遗物
+            NRelicInventory? relics = NRun.Instance?.GlobalUi?.RelicInventory;
+            if (relics != null && GodotObject.IsInstanceValid(relics))
             {
-                float bottom = tb.GlobalPosition.Y + tb.Size.Y;
-                float vpY = GetViewportRect().Size.Y;
-                if (bottom > 20f && bottom < vpY * 0.3f) _safeTop = bottom + 6f;
+                Vector2 bottom = relics.GetBottomOfInventory();
+                if (bottom.Y > cand) cand = bottom.Y + 8f;
             }
+
+            if (cand > 20f && cand < vpY * 0.4f) _safeTop = cand;
         }
         catch { }
     }
@@ -329,7 +339,10 @@ public partial class SpikePanel : Control
             panel.AddChild(grip);
             _grip = grip;
 
+            UpdateSafeTop();
+            panel.Position = ClampPos(new Vector2(16f, _safeTop));
             ApplyPanelSize(new Vector2(_panelW, _panelH));
+            panel.Position = ClampPos(panel.Position);
             SpikeLog.Info("shell built panel=" + panel.Position + " " + panel.Size);
         }
         catch (Exception e)
