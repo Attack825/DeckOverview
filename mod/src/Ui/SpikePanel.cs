@@ -108,6 +108,7 @@ public partial class SpikePanel : Control
     private Control? _allyContainer;
     private NCombatRoom? _allyRoom;
     private Vector2 _allyBase;
+    private float _heroBaseLeft = -1f;
     private float _allyOffset;
     private string _cfgPath = "";
 
@@ -292,7 +293,7 @@ public partial class SpikePanel : Control
 
             _heroToggle = new CheckBox
             {
-                Text = "让位",
+                Text = "",
                 ButtonPressed = _heroShift,
                 MouseFilter = MouseFilterEnum.Stop,
                 TooltipText = "面板变宽时把英雄向右移，避免挡住（仅单人）",
@@ -345,8 +346,9 @@ public partial class SpikePanel : Control
         if (!IsValid(_panel)) return;
         bool inCapstone = NCapstoneContainer.Instance?.InUse == true;
         bool mapOpen = NMapScreen.Instance?.IsOpen == true;   // 展开地图时让位，避免挡住地图选择
+        bool inCombat = NCombatRoom.Instance != null;         // 只在战斗房间显示：事件/商店/营火都不显示
         CardPile? pile = Me()?.Deck;
-        bool shouldShow = pile != null && !inCapstone && !mapOpen;
+        bool shouldShow = pile != null && inCombat && !inCapstone && !mapOpen;
         _panel!.Visible = shouldShow;
         if (!shouldShow) { _pile = null; return; }
 
@@ -456,7 +458,7 @@ public partial class SpikePanel : Control
             if (!_heroShift || !IsValid(_panel) || !_panel!.Visible) { RestoreHero(); return; }
 
             RunState? run = RunManager.Instance?.DebugOnlyGetState();
-            if (run == null || run.Players.Count != 1) { RestoreHero(); return; }   // 只支持单人
+            if (run == null || run.Players.Count != 1) { RestoreHero(); return; }
 
             NCombatRoom? room = NCombatRoom.Instance;
             if (room == null) { RestoreHero(); return; }
@@ -466,8 +468,8 @@ public partial class SpikePanel : Control
                 _allyRoom = room;
                 _allyContainer = room.GetNodeOrNull<Control>("%AllyContainer");
                 _allyOffset = 0f;
+                _heroBaseLeft = -1f;
                 _allyBase = _allyContainer != null ? _allyContainer.Position : Vector2.Zero;
-                if (_allyContainer != null) SpikeLog.Info("hero-shift: bound AllyContainer base=" + _allyBase);
             }
             if (_allyContainer == null) return;
 
@@ -478,9 +480,12 @@ public partial class SpikePanel : Control
             }
             if (hero == null) return;
 
-            float heroLeft = hero.GlobalPosition.X - HeroHalfWidth(hero);
+            // 基准位置只在「未加偏移」时量一次，之后始终用它计算，避免来回震荡
+            if (_heroBaseLeft < 0f)
+                _heroBaseLeft = hero.GlobalPosition.X - HeroHalfWidth(hero);
+
             float panelRight = _panel!.GlobalPosition.X + _panel.Size.X;
-            float want = Mathf.Max(0f, _allyOffset + (panelRight + 12f - heroLeft));
+            float want = Mathf.Max(0f, panelRight + 12f - _heroBaseLeft);
 
             if (Mathf.Abs(want - _allyOffset) > 0.5f)
             {
