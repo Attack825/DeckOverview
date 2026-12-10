@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.UI;
@@ -9,6 +10,8 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.Fonts;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -92,11 +95,19 @@ public partial class SpikePanel : Control
     private int _shotPendingAt = -1;
     private int _shotsTaken;
 
+    // 英雄让位：面板变宽时把本地玩家（单人）右移，避免被挡
+    private bool _heroShift = true;
+    private CheckBox? _heroToggle;
+    private float _heroAppliedX;
+    private float _heroLastSetX = float.NaN;
+    private string _cfgPath = "";
+
     public override void _Ready()
     {
         SpikeLog.Info(">>> _Ready CALLED");
         SetAnchorsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
+        LoadConfig();
         BuildShell();
     }
 
@@ -106,6 +117,7 @@ public partial class SpikePanel : Control
         try
         {
             if (_frames % 15 == 0) Sync();
+            if (_frames % 5 == 0) ApplyHeroShift();
             if (_shotPendingAt > 0 && _frames >= _shotPendingAt)
             {
                 _shotPendingAt = -1;
@@ -226,6 +238,26 @@ public partial class SpikePanel : Control
             _title.AddThemeFontSizeOverride("font_size", 22);
             _title.AddThemeColorOverride("font_color", new Color(0.95f, 0.88f, 0.72f));
             header.AddChild(_title);
+
+            var spacer = new Control { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            header.AddChild(spacer);
+
+            _heroToggle = new CheckBox
+            {
+                Text = "让位",
+                ButtonPressed = _heroShift,
+                MouseFilter = MouseFilterEnum.Stop,
+                TooltipText = "面板变宽时把英雄向右移，避免挡住（仅单人）",
+            };
+            _heroToggle.AddThemeFontSizeOverride("font_size", 13);
+            _heroToggle.Toggled += on =>
+            {
+                _heroShift = on;
+                if (!on) RestoreHero();
+                SaveConfig();
+                SpikeLog.Info("hero-shift toggled: " + on);
+            };
+            header.AddChild(_heroToggle);
 
             var line = new ColorRect { Color = new Color(0.80f, 0.66f, 0.38f, 0.5f), CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
             col.AddChild(line);
@@ -359,6 +391,109 @@ public partial class SpikePanel : Control
             c.Scale = new Vector2(scale, scale);
             c.Position = new Vector2(startX + col * (cw + Gap) + cw * 0.5f, row * (ch + Gap) + ch * 0.5f);
         }
+    }
+
+    // ---------------- 英雄让位 ----------------
+
+    /// 单人 + 开关打开时，把本地玩家英雄右移，使它的左边界不落在面板覆盖范围内。
+    private void ApplyHeroShift()
+    {
+        try
+        {
+            if (!_heroShift || !IsValid(_panel) || !_panel!.Visible) { RestoreHero(); return; }
+
+            RunState? run = RunManager.Instance?.DebugOnlyGetState();
+            if (run == null || run.Players.Count != 1) { RestoreHero(); return; }   // 只支持单人
+
+            NCombatRoom? room = NCombatRoom.Instance;
+            if (room == null) { RestoreHero(); return; }
+
+            NCreature? hero = null;
+            foreach (NCreature c in room.CreatureNodes)
+            {
+                if (c.Entity != null && c.Entity.IsPlayer && LocalContext.IsMe(c.Entity)) { hero = c; break; }
+            }
+            if (hero == null || !GodotObject.IsInstanceValid(hero)) { RestoreHero(); return; }
+
+            float heroLeft = hero.GlobalPosition.X - HeroHalfWidth(hero);
+            float panelRight = _panel!.GlobalPosition.X + _panel.Size.X;
+            float need = Mathf.Max(0f, panelRight + 12f - heroLeft);
+
+            float cur = hero.GlobalPosition.X;
+            // 游戏自己重排过（换战斗/换层）→ 以当前值为新基准
+            if (float.IsNaN(_heroLastSetX) || Mathf.Abs(cur - _heroLastSetX) > 1.5f) _heroAppliedX = 0f;
+            float baseX = cur - _heroAppliedX;
+
+            float target = baseX + need;
+            if (Mathf.Abs(target - cur) > 0.5f)
+            {
+                hero.GlobalPosition = new Vector2(target, hero.GlobalPosition.Y);
+                _heroLastSetX = target;
+                _heroAppliedX = need;
+            }
+            else
+            {
+                _heroLastSetX = cur;
+                _heroAppliedX = need;
+            }
+        }
+        catch (Exception e) { SpikeLog.Info("hero shift: " + e.Message); }
+    }
+
+    private static float HeroHalfWidth(NCreature hero)
+    {
+        try
+        {
+            if (hero.Visuals != null && hero.Visuals.Bounds != null)
+                return Mathf.Abs(hero.Visuals.Bounds.GetGlobalRect().Size.X) * 0.5f;
+        }
+        catch { }
+        return 60f;
+    }
+
+    private void RestoreHero()
+    {
+        try
+        {
+            if (Mathf.Abs(_heroAppliedX) < 0.5f) return;
+            NCombatRoom? room = NCombatRoom.Instance;
+            if (room == null) { _heroAppliedX = 0f; _heroLastSetX = float.NaN; return; }
+            foreach (NCreature c in room.CreatureNodes)
+            {
+                if (c.Entity != null && c.Entity.IsPlayer && LocalContext.IsMe(c.Entity) && Mathf.Abs(c.GlobalPosition.X - _heroLastSetX) < 2f)
+                {
+                    c.GlobalPosition = new Vector2(c.GlobalPosition.X - _heroAppliedX, c.GlobalPosition.Y);
+                    break;
+                }
+            }
+        }
+        catch { }
+        _heroAppliedX = 0f;
+        _heroLastSetX = float.NaN;
+    }
+
+    private void LoadConfig()
+    {
+        try
+        {
+            _cfgPath = ProjectSettings.GlobalizePath("user://mod_configs/DeckOverview/config.json");
+            if (!System.IO.File.Exists(_cfgPath)) return;
+            string txt = System.IO.File.ReadAllText(_cfgPath);
+            _heroShift = txt.Contains("\"heroShift\": true") || txt.Contains("\"heroShift\":true");
+        }
+        catch { }
+    }
+
+    private void SaveConfig()
+    {
+        try
+        {
+            if (_cfgPath.Length == 0) _cfgPath = ProjectSettings.GlobalizePath("user://mod_configs/DeckOverview/config.json");
+            string dir = System.IO.Path.GetDirectoryName(_cfgPath) ?? "";
+            if (dir.Length > 0) System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.WriteAllText(_cfgPath, "{\n  \"heroShift\": " + (_heroShift ? "true" : "false") + "\n}\n");
+        }
+        catch (Exception e) { SpikeLog.Info("save config: " + e.Message); }
     }
 
     private void Shot(string name)
