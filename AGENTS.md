@@ -244,6 +244,7 @@ Copy-Item mod/DeckOverview.json "<游戏根>/mods/DeckOverview/" -Force
 ```
 
 - 进游戏按 `~` 开控制台；`open logs` 直接打开日志目录；`log <类型> <级别>` 调级别。
+- 自动化验证环（`tools/capture.ps1` / `click.ps1` / `auto.ps1`）：**AI 自己启动、截图、看图、点击、读日志**，详见 [docs/automation.md](docs/automation.md)。
 - 「通过」的最低线：**mod 出现在游戏 mod 列表且未报错 → 进对局左侧面板自动出现 → 卡数与原生牌组界面一致（战斗中也要一致）→ 能拖动且不挡操作 → 日志无 exception**。
 - 只有 `dotnet build` 绿 ≠ 通过；**没实机跑过，不许说「已修复 / 已完成」**。
 - 本机不能复现的问题，写清「未验证 + 复现步骤交给用户」，不要含糊过去。

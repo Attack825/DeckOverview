@@ -125,7 +125,7 @@ public partial class SpikePanel : Control
                 Shot("deck-" + _shotsTaken);
             }
             if (_frames % 300 == 0)
-                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3"));
+                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3") + " heroShift=" + _heroShift + " heroOffset=" + _heroAppliedX.ToString("F1"));
         }
         catch (Exception e) { SpikeLog.Info("frame: " + e.Message); }
     }
