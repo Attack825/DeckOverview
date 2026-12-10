@@ -220,15 +220,30 @@ public partial class SpikePanel : Control
             if (tb != null && GodotObject.IsInstanceValid(tb))
                 cand = tb.GlobalPosition.Y + tb.Size.Y + 6f;
 
-            // 遗物行在顶栏下面单独一层，必须一起算，否则面板会压住遗物
+            // 遗物行在顶栏下面单独一层：用它自己的全局矩形 + 每个遗物图标的底边，取最大者
+            float relicBottom = 0f;
             NRelicInventory? relics = NRun.Instance?.GlobalUi?.RelicInventory;
             if (relics != null && GodotObject.IsInstanceValid(relics))
             {
-                Vector2 bottom = relics.GetBottomOfInventory();
-                if (bottom.Y > cand) cand = bottom.Y + 8f;
+                Rect2 gr = relics.GetGlobalRect();
+                relicBottom = Mathf.Max(relicBottom, gr.Position.Y + gr.Size.Y);
+                foreach (Node ch in relics.GetChildren())
+                {
+                    if (ch is Control c && GodotObject.IsInstanceValid(c))
+                    {
+                        Rect2 cr = c.GetGlobalRect();
+                        if (cr.Size.Y > 0f && cr.Position.Y < vpY * 0.4f)
+                            relicBottom = Mathf.Max(relicBottom, cr.Position.Y + cr.Size.Y);
+                    }
+                }
+                if (relicBottom > cand) cand = relicBottom + 8f;
             }
 
-            if (cand > 20f && cand < vpY * 0.4f) _safeTop = cand;
+            if (cand > 20f && cand < vpY * 0.4f && Mathf.Abs(cand - _safeTop) > 1f)
+            {
+                _safeTop = cand;
+                SpikeLog.Info("safeTop=" + _safeTop.ToString("F0") + " relicBottom=" + relicBottom.ToString("F0") + " panel=" + (_panel?.Position.ToString() ?? "?"));
+            }
         }
         catch { }
     }
