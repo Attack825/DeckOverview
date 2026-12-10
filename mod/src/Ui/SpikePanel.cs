@@ -565,7 +565,6 @@ public partial class SpikePanel : Control
             float h = HeaderH + 8f + Pad * 2 + rows * CellH() + (rows - 1) * Gap;
             float cap = vp.Y * 0.60f;                 // 不超过屏高 60%，保证底部能量球可见
             h = Mathf.Clamp(h, 180f, cap);
-            SpikeLog.Info("autofit h=" + h.ToString("F0") + " rows=" + rows + " cols=" + _cols + " userSized=" + _userSized + " cur=" + _panelH.ToString("F0"));
             if (Mathf.Abs(h - _panelH) > 2f) ApplyPanelSize(new Vector2(_panelW, h));
         }
         catch { }
