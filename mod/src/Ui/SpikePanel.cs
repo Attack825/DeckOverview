@@ -97,7 +97,7 @@ public partial class SpikePanel : Control
     private readonly List<NCard> _cards = new();
     private int _cols = MinCols;
     private float _panelW = 562f;
-    private float _panelH = 727f;
+    private float _panelH = 430f;
     private int _shotPendingAt = -1;
     private int _shotsTaken;
 
@@ -109,6 +109,7 @@ public partial class SpikePanel : Control
     private NCombatRoom? _allyRoom;
     private Vector2 _allyBase;
     private float _heroBaseLeft = -1f;
+    private bool _userSized;   // 用户手动拖过尺寸后就不再自动贴合
     private float _allyOffset;
     private string _cfgPath = "";
 
@@ -325,7 +326,7 @@ public partial class SpikePanel : Control
             _scroll.AddChild(_cardsHost);
 
             // 缩放热区：透明、不画任何东西，避免角落出现突兀色块
-            var grip = new ResizeGrip { MouseFilter = MouseFilterEnum.Stop, Target = panel, OnResized = v => ApplyPanelSize(v) };
+            var grip = new ResizeGrip { MouseFilter = MouseFilterEnum.Stop, Target = panel, OnResized = v => { _userSized = true; ApplyPanelSize(v); } };
             panel.AddChild(grip);
             _grip = grip;
 
@@ -413,6 +414,7 @@ public partial class SpikePanel : Control
             }
 
             RelayoutCards();
+            AutoFitHeight();
             if (_shotsTaken < 3) _shotPendingAt = _frames + 45;
             SpikeLog.Info("rebuild deck=" + cards.Count + " rendered=" + _cards.Count + " scale=" + CardScale().ToString("F3"));
         }
@@ -451,25 +453,29 @@ public partial class SpikePanel : Control
 
     /// 移动 NCombatRoom 的 AllyContainer（英雄+宠物+血条的整体容器），
     /// 而不是每帧改 NCreature 坐标——后者会被游戏的动画/布阵覆盖，表现为持续闪烁。
+    /// 偏移只由「面板右边界 - 战斗开始时量到的英雄左边界」决定，基准只量一次。
     private void ApplyHeroShift()
     {
         try
         {
             if (!_heroShift || !IsValid(_panel) || !_panel!.Visible) { RestoreHero(); return; }
-
             RunState? run = RunManager.Instance?.DebugOnlyGetState();
             if (run == null || run.Players.Count != 1) { RestoreHero(); return; }
-
             NCombatRoom? room = NCombatRoom.Instance;
             if (room == null) { RestoreHero(); return; }
 
-            if (!ReferenceEquals(room, _allyRoom) || !IsValid(_allyContainer))
+            bool newRoom = !ReferenceEquals(room, _allyRoom);
+            if (newRoom)
             {
                 _allyRoom = room;
-                _allyContainer = room.GetNodeOrNull<Control>("%AllyContainer");
-                _allyOffset = 0f;
+                _allyContainer = null;
                 _heroBaseLeft = -1f;
-                _allyBase = _allyContainer != null ? _allyContainer.Position : Vector2.Zero;
+                _allyOffset = 0f;
+            }
+            if (!IsValid(_allyContainer))
+            {
+                _allyContainer = room.GetNodeOrNull<Control>("%AllyContainer");
+                if (_allyContainer != null) _allyBase = _allyContainer.Position;
             }
             if (_allyContainer == null) return;
 
@@ -480,18 +486,19 @@ public partial class SpikePanel : Control
             }
             if (hero == null) return;
 
-            // 基准位置只在「未加偏移」时量一次，之后始终用它计算，避免来回震荡
             if (_heroBaseLeft < 0f)
+            {
                 _heroBaseLeft = hero.GlobalPosition.X - HeroHalfWidth(hero);
+                SpikeLog.Info("hero-shift: base left=" + _heroBaseLeft.ToString("F1"));
+            }
 
             float panelRight = _panel!.GlobalPosition.X + _panel.Size.X;
             float want = Mathf.Max(0f, panelRight + 12f - _heroBaseLeft);
-
             if (Mathf.Abs(want - _allyOffset) > 0.5f)
             {
                 _allyOffset = want;
                 _allyContainer.Position = new Vector2(_allyBase.X + _allyOffset, _allyBase.Y);
-                SpikeLog.Info("hero-shift: offset=" + _allyOffset.ToString("F1"));
+                SpikeLog.Info("hero-shift: offset=" + _allyOffset.ToString("F1") + " base=" + _heroBaseLeft.ToString("F1") + " panelRight=" + panelRight.ToString("F1"));
             }
         }
         catch (Exception e) { SpikeLog.Info("hero shift: " + e.Message); }
@@ -545,6 +552,23 @@ public partial class SpikePanel : Control
             System.IO.File.WriteAllText(_cfgPath, "{\n  \"heroShift\": " + (_heroShift ? "true" : "false") + "\n}\n");
         }
         catch (Exception e) { SpikeLog.Info("save config: " + e.Message); }
+    }
+
+    /// 未手动调整过尺寸时，面板高度贴合卡牌行数，并在底部留出能量显示的空间。
+    private void AutoFitHeight()
+    {
+        try
+        {
+            if (_userSized || _cards.Count == 0) return;
+            Vector2 vp = GetViewportRect().Size;
+            int rows = Math.Max(1, (int)Math.Ceiling(_cards.Count / (double)_cols));
+            float h = HeaderH + 8f + Pad * 2 + rows * CellH() + (rows - 1) * Gap;
+            float cap = vp.Y * 0.60f;                 // 不超过屏高 60%，保证底部能量球可见
+            h = Mathf.Clamp(h, 180f, cap);
+            SpikeLog.Info("autofit h=" + h.ToString("F0") + " rows=" + rows + " cols=" + _cols + " userSized=" + _userSized + " cur=" + _panelH.ToString("F0"));
+            if (Mathf.Abs(h - _panelH) > 2f) ApplyPanelSize(new Vector2(_panelW, h));
+        }
+        catch { }
     }
 
     private void Shot(string name)
