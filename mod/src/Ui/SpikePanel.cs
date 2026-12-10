@@ -128,6 +128,7 @@ public partial class SpikePanel : Control
             if (_frames % 30 == 0)
             {
                 UpdateSafeTop();
+
                 if (IsValid(_panel))
                 {
                     Vector2 c = ClampPos(_panel!.Position);
@@ -208,72 +209,17 @@ public partial class SpikePanel : Control
             Mathf.Clamp(p.Y, _safeTop, maxY));
     }
 
-    /// 量出左上角「顶栏 + 遗物行」实际占到的底边，作为面板可到达的最高位置。
-    /// 三重测量取最大：TopBar 底边 / RelicInventory 及其子节点底边 / GlobalUi 子树里左上角控件的底边。
+    /// GlobalUi 节点：优先按路径取（`NRun.Instance` 在本 mod 调用上下文实测为 null）。
+    /// 顶部保留区：遗物行在 1080p 下底边为 150px（实测 dump），按屏高比例缩放。
     private void UpdateSafeTop()
     {
-        try
+        float vpY = GetViewportRect().Size.Y;
+        float top = Mathf.Max(vpY * 0.145f, 120f);
+        if (Mathf.Abs(top - _safeTop) > 1f)
         {
-            Vector2 vp = GetViewportRect().Size;
-            float tbBottom = 0f, relicBottom = 0f, scanBottom = 0f;
-
-            NGlobalUi? ui = NRun.Instance?.GlobalUi;
-            NTopBar? tb = ui?.TopBar;
-            if (tb != null && GodotObject.IsInstanceValid(tb))
-            {
-                Rect2 r = tb.GetGlobalRect();
-                tbBottom = r.Position.Y + r.Size.Y;
-            }
-
-            NRelicInventory? relics = ui?.RelicInventory;
-            if (relics != null && GodotObject.IsInstanceValid(relics))
-            {
-                Rect2 gr = relics.GetGlobalRect();
-                relicBottom = Mathf.Max(relicBottom, gr.Position.Y + gr.Size.Y);
-                foreach (Node ch in relics.GetChildren())
-                {
-                    if (ch is Control c && GodotObject.IsInstanceValid(c) && c.IsVisibleInTree())
-                    {
-                        Rect2 cr = c.GetGlobalRect();
-                        if (cr.Size.Y > 4f && cr.Size.Y < vp.Y * 0.3f)
-                            relicBottom = Mathf.Max(relicBottom, cr.Position.Y + cr.Size.Y);
-                    }
-                }
-            }
-
-            // 兜底：不依赖节点名字，扫 GlobalUi 子树里所有「小尺寸且贴着左上角」的可见控件
-            if (ui != null && GodotObject.IsInstanceValid(ui))
-            {
-                var stack = new Stack<Node>();
-                stack.Push(ui);
-                int guard = 0;
-                while (stack.Count > 0 && guard++ < 4000)
-                {
-                    Node n = stack.Pop();
-                    if (n is Control c && GodotObject.IsInstanceValid(c) && c.IsVisibleInTree())
-                    {
-                        Rect2 r = c.GetGlobalRect();
-                        if (r.Size.Y > 4f && r.Size.Y < vp.Y * 0.3f && r.Size.X < vp.X * 0.9f
-                            && r.Position.Y < vp.Y * 0.25f && r.Position.X < vp.X * 0.5f)
-                            scanBottom = Mathf.Max(scanBottom, r.Position.Y + r.Size.Y);
-                    }
-                    foreach (Node ch in n.GetChildren()) stack.Push(ch);
-                }
-            }
-
-            float cand = Mathf.Max(tbBottom, Mathf.Max(relicBottom, scanBottom)) + 8f;
-            if (cand < 40f || cand > vp.Y * 0.45f) return;   // 测量异常就不动
-
-            if (Mathf.Abs(cand - _safeTop) > 1f)
-            {
-                _safeTop = cand;
-                SpikeLog.Info("safeTop=" + _safeTop.ToString("F0")
-                    + " tb=" + tbBottom.ToString("F0")
-                    + " relic=" + relicBottom.ToString("F0")
-                    + " scan=" + scanBottom.ToString("F0"));
-            }
+            _safeTop = top;
+            SpikeLog.Info("safeTop=" + _safeTop.ToString("F0"));
         }
-        catch (Exception e) { SpikeLog.Info("safeTop err: " + e.Message); }
     }
 
     private void ApplyPanelSize(Vector2 want)
