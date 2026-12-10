@@ -9,7 +9,9 @@ using MegaCrit.Sts2.Core.Entities.UI;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.Fonts;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
@@ -21,6 +23,7 @@ namespace DeckOverview.Ui;
 public partial class DragHandle : Control
 {
     public Control? Target;
+    public Func<Vector2, Vector2>? Clamp;
     private bool _dragging;
     private Vector2 _grab;
 
@@ -36,7 +39,8 @@ public partial class DragHandle : Control
         }
         if (e is InputEventMouseMotion && _dragging)
         {
-            Target.Position = GetGlobalMousePosition() - _grab;
+            Vector2 want = GetGlobalMousePosition() - _grab;
+            Target.Position = Clamp != null ? Clamp(want) : want;
             AcceptEvent();
         }
     }
@@ -98,6 +102,7 @@ public partial class SpikePanel : Control
     // 英雄让位：面板变宽时把本地玩家（单人）右移，避免被挡
     private bool _heroShift = true;
     private CheckBox? _heroToggle;
+    private float _safeTop = 96f;   // 顶栏（含遗物行）下边缘，面板不能越过
     private Control? _allyContainer;
     private NCombatRoom? _allyRoom;
     private Vector2 _allyBase;
@@ -118,6 +123,15 @@ public partial class SpikePanel : Control
         _frames++;
         try
         {
+            if (_frames % 30 == 0)
+            {
+                UpdateSafeTop();
+                if (IsValid(_panel))
+                {
+                    Vector2 c = ClampPos(_panel!.Position);
+                    if (c != _panel.Position) _panel.Position = c;
+                }
+            }
             if (_frames % 15 == 0) Sync();
             if (_frames % 5 == 0) ApplyHeroShift();
             if (_shotPendingAt > 0 && _frames >= _shotPendingAt)
@@ -180,6 +194,34 @@ public partial class SpikePanel : Control
     private float CellW() => NCard.defaultSize.X * CardScale();
     private float CellH() => NCard.defaultSize.Y * CardScale();
 
+    /// 面板位置约束：不越过顶栏（遗物那一行），不超出屏幕。
+    private Vector2 ClampPos(Vector2 p)
+    {
+        if (!IsValid(_panel)) return p;
+        Vector2 vp = GetViewportRect().Size;
+        Vector2 sz = _panel!.Size;
+        float maxY = Mathf.Max(_safeTop, vp.Y - 80f);
+        return new Vector2(
+            Mathf.Clamp(p.X, 0f, Mathf.Max(0f, vp.X - sz.X)),
+            Mathf.Clamp(p.Y, _safeTop, maxY));
+    }
+
+    /// 量一下顶栏底边，作为面板可以到达的最高位置。
+    private void UpdateSafeTop()
+    {
+        try
+        {
+            NTopBar? tb = NRun.Instance?.GlobalUi?.TopBar;
+            if (tb != null && GodotObject.IsInstanceValid(tb))
+            {
+                float bottom = tb.GlobalPosition.Y + tb.Size.Y;
+                float vpY = GetViewportRect().Size.Y;
+                if (bottom > 20f && bottom < vpY * 0.3f) _safeTop = bottom + 6f;
+            }
+        }
+        catch { }
+    }
+
     private void ApplyPanelSize(Vector2 want)
     {
         Vector2 vp = GetViewportRect().Size;
@@ -188,7 +230,11 @@ public partial class SpikePanel : Control
         want.X = Mathf.Clamp(want.X, minW, Math.Min(760f, vp.X * 0.5f));
         want.Y = Mathf.Clamp(want.Y, 140f, vp.Y * 0.9f);
         _panelW = want.X; _panelH = want.Y;
-        if (IsValid(_panel)) _panel!.Size = new Vector2(_panelW, _panelH);
+        if (IsValid(_panel))
+        {
+            _panel!.Size = new Vector2(_panelW, _panelH);
+            _panel.Position = ClampPos(_panel.Position);
+        }
         if (IsValid(_grip))
         {
             _grip!.Position = new Vector2(_panelW - 18f, _panelH - 18f);
@@ -227,7 +273,7 @@ public partial class SpikePanel : Control
             col.AddThemeConstantOverride("separation", 6);
             frame.AddChild(col);
 
-            var handle = new DragHandle { MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(0, HeaderH), Target = panel, Name = "DragHandle" };
+            var handle = new DragHandle { MouseFilter = MouseFilterEnum.Stop, CustomMinimumSize = new Vector2(0, HeaderH), Target = panel, Clamp = ClampPos, Name = "DragHandle" };
             col.AddChild(handle);
             var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             header.AddThemeConstantOverride("separation", 8);
