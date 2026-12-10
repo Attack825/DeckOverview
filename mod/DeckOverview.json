@@ -3,7 +3,7 @@
   "name": "Deck Overview",
   "author": "Attack825",
   "description": "Read-only floating deck panel. 7-column default anchored below the relic row, draggable, resizable, 3-12 adaptive columns, card width 50-80px, optional hero shift.",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "has_pck": false,
   "has_dll": true,
   "dependencies": [],

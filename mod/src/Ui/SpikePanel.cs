@@ -143,7 +143,7 @@ public partial class SpikePanel : Control
                 Shot("deck-" + _shotsTaken);
             }
             if (_frames % 300 == 0)
-                SpikeLog.Info("tick f=" + _frames + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3") + " heroShift=" + _heroShift + " heroOffset=" + _allyOffset.ToString("F1"));
+                SpikeLog.Info("tick f=" + _frames + " pos=" + (_panel?.Position.ToString() ?? "?") + " panel=" + _panel?.Size + " deck=" + _cards.Count + " cols=" + _cols + " scale=" + CardScale().ToString("F3") + " heroShift=" + _heroShift + " heroOffset=" + _allyOffset.ToString("F1"));
         }
         catch (Exception e) { SpikeLog.Info("frame: " + e.Message); }
     }
@@ -208,44 +208,72 @@ public partial class SpikePanel : Control
             Mathf.Clamp(p.Y, _safeTop, maxY));
     }
 
-    /// 量一下顶栏底边，作为面板可以到达的最高位置。
+    /// 量出左上角「顶栏 + 遗物行」实际占到的底边，作为面板可到达的最高位置。
+    /// 三重测量取最大：TopBar 底边 / RelicInventory 及其子节点底边 / GlobalUi 子树里左上角控件的底边。
     private void UpdateSafeTop()
     {
         try
         {
-            float vpY = GetViewportRect().Size.Y;
-            float cand = 0f;
+            Vector2 vp = GetViewportRect().Size;
+            float tbBottom = 0f, relicBottom = 0f, scanBottom = 0f;
 
-            NTopBar? tb = NRun.Instance?.GlobalUi?.TopBar;
+            NGlobalUi? ui = NRun.Instance?.GlobalUi;
+            NTopBar? tb = ui?.TopBar;
             if (tb != null && GodotObject.IsInstanceValid(tb))
-                cand = tb.GlobalPosition.Y + tb.Size.Y + 6f;
+            {
+                Rect2 r = tb.GetGlobalRect();
+                tbBottom = r.Position.Y + r.Size.Y;
+            }
 
-            // 遗物行在顶栏下面单独一层：用它自己的全局矩形 + 每个遗物图标的底边，取最大者
-            float relicBottom = 0f;
-            NRelicInventory? relics = NRun.Instance?.GlobalUi?.RelicInventory;
+            NRelicInventory? relics = ui?.RelicInventory;
             if (relics != null && GodotObject.IsInstanceValid(relics))
             {
                 Rect2 gr = relics.GetGlobalRect();
                 relicBottom = Mathf.Max(relicBottom, gr.Position.Y + gr.Size.Y);
                 foreach (Node ch in relics.GetChildren())
                 {
-                    if (ch is Control c && GodotObject.IsInstanceValid(c))
+                    if (ch is Control c && GodotObject.IsInstanceValid(c) && c.IsVisibleInTree())
                     {
                         Rect2 cr = c.GetGlobalRect();
-                        if (cr.Size.Y > 0f && cr.Position.Y < vpY * 0.4f)
+                        if (cr.Size.Y > 4f && cr.Size.Y < vp.Y * 0.3f)
                             relicBottom = Mathf.Max(relicBottom, cr.Position.Y + cr.Size.Y);
                     }
                 }
-                if (relicBottom > cand) cand = relicBottom + 8f;
             }
 
-            if (cand > 20f && cand < vpY * 0.4f && Mathf.Abs(cand - _safeTop) > 1f)
+            // 兜底：不依赖节点名字，扫 GlobalUi 子树里所有「小尺寸且贴着左上角」的可见控件
+            if (ui != null && GodotObject.IsInstanceValid(ui))
+            {
+                var stack = new Stack<Node>();
+                stack.Push(ui);
+                int guard = 0;
+                while (stack.Count > 0 && guard++ < 4000)
+                {
+                    Node n = stack.Pop();
+                    if (n is Control c && GodotObject.IsInstanceValid(c) && c.IsVisibleInTree())
+                    {
+                        Rect2 r = c.GetGlobalRect();
+                        if (r.Size.Y > 4f && r.Size.Y < vp.Y * 0.3f && r.Size.X < vp.X * 0.9f
+                            && r.Position.Y < vp.Y * 0.25f && r.Position.X < vp.X * 0.5f)
+                            scanBottom = Mathf.Max(scanBottom, r.Position.Y + r.Size.Y);
+                    }
+                    foreach (Node ch in n.GetChildren()) stack.Push(ch);
+                }
+            }
+
+            float cand = Mathf.Max(tbBottom, Mathf.Max(relicBottom, scanBottom)) + 8f;
+            if (cand < 40f || cand > vp.Y * 0.45f) return;   // 测量异常就不动
+
+            if (Mathf.Abs(cand - _safeTop) > 1f)
             {
                 _safeTop = cand;
-                SpikeLog.Info("safeTop=" + _safeTop.ToString("F0") + " relicBottom=" + relicBottom.ToString("F0") + " panel=" + (_panel?.Position.ToString() ?? "?"));
+                SpikeLog.Info("safeTop=" + _safeTop.ToString("F0")
+                    + " tb=" + tbBottom.ToString("F0")
+                    + " relic=" + relicBottom.ToString("F0")
+                    + " scan=" + scanBottom.ToString("F0"));
             }
         }
-        catch { }
+        catch (Exception e) { SpikeLog.Info("safeTop err: " + e.Message); }
     }
 
     private void ApplyPanelSize(Vector2 want)
